@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Golden Dumpling House — Try the Voice Agent in Your Browser</title>
+<style>
+  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; background: #faf6ef; color: #2b2118; }
+  header { background: #b3261e; color: #fff; padding: 18px 24px; }
+  header h1 { margin: 0; font-size: 22px; }
+  header p { margin: 4px 0 0; opacity: .9; font-size: 14px; }
+  main { max-width: 760px; margin: 0 auto; padding: 20px 24px 40px; }
+  #log { background: #fff; border: 1px solid #e5d9c8; border-radius: 12px; padding: 16px; min-height: 260px; }
+  .msg { margin: 10px 0; line-height: 1.5; }
+  .msg .who { font-weight: 700; font-size: 13px; color: #6d5c4d; }
+  .msg.agent .text { background: #f3e9db; border-radius: 10px; padding: 8px 12px; display: inline-block; }
+  .msg.you .text { background: #e8f5e9; border-radius: 10px; padding: 8px 12px; display: inline-block; }
+  .row { display: flex; gap: 8px; margin-top: 14px; }
+  input[type=text] { flex: 1; font: inherit; padding: 10px 12px; border: 1px solid #d8c9b8; border-radius: 8px; }
+  button { font: inherit; padding: 10px 16px; border: none; border-radius: 8px; background: #b3261e; color: #fff; cursor: pointer; }
+  button.secondary { background: #6d5c4d; }
+  button:disabled { opacity: .5; cursor: default; }
+  .hint { color: #6d5c4d; font-size: 13px; margin-top: 12px; line-height: 1.6; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .chip { border: 1px solid #d8c9b8; background: #fff; border-radius: 999px; padding: 6px 12px; cursor: pointer; font-size: 14px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🥟 Try the Voice Agent — no phone needed</h1>
+  <p>This page talks to the same agent that answers the Twilio phone line. Type, or use your microphone if your browser supports speech recognition. Try Chinese too — say 你好，我想订位.</p>
+</header>
+<main>
+  <div id="log"></div>
+  <div class="chips" id="chips"></div>
+  <div class="row">
+    <input type="text" id="input" placeholder="Type what you would say on the phone…" autocomplete="off">
+    <button id="send">Send</button>
+    <button id="mic" class="secondary" title="Speak instead of typing">🎤 Speak</button>
+  </div>
+  <p class="hint">
+    Tip: the agent keeps one conversation per browser tab. Say “book a table for four tomorrow at 7pm” and it will walk you through it — then check the
+    <a href="/dashboard.html">live reservation board</a> to see your table appear.<br>
+    Voice input uses your browser's built-in speech recognition (Chrome/Edge); replies are read aloud with speech synthesis when available.
+  </p>
+</main>
+<script>
+const sessionId = 'browser-' + Math.random().toString(36).slice(2, 9);
+const log = document.getElementById('log');
+const input = document.getElementById('input');
+const suggestions = [
+  'Hi, I would like to book a table for four tomorrow at 7pm',
+  'What time do you open?',
+  'Do you have vegetarian dumplings?',
+  '你好，我想订明晚七点四位',
+  'I need to cancel my reservation',
+];
+function addMsg(who, text) {
+  const div = document.createElement('div');
+  div.className = 'msg ' + who;
+  div.innerHTML = `<div class="who">${who === 'agent' ? '🥟 Agent' : 'You'}</div><div class="text"></div>`;
+  div.querySelector('.text').textContent = text;
+  log.appendChild(div);
+  log.scrollTop = log.scrollHeight;
+}
+function speak(text) {
+  if (!('speechSynthesis' in window)) return;
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = /[\u4e00-\u9fff]/.test(text) ? 'zh-CN' : 'en-US';
+  window.speechSynthesis.cancel();
+  window.speechSynthesis.speak(u);
+}
+async function send(text) {
+  if (!text.trim()) return;
+  addMsg('you', text);
+  input.value = '';
+  try {
+    const res = await fetch('/api/demo', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId, text }),
+    });
+    const data = await res.json();
+    addMsg('agent', data.reply || '(no reply)');
+    speak(data.reply || '');
+  } catch (e) {
+    addMsg('agent', 'The server is not reachable. Is it running on port 3000?');
+  }
+}
+document.getElementById('send').addEventListener('click', () => send(input.value));
+input.addEventListener('keydown', (e) => { if (e.key === 'Enter') send(input.value); });
+document.getElementById('chips').innerHTML = suggestions.map((s) => `<button class="chip"></button>`).join('');
+[...document.querySelectorAll('.chip')].forEach((chip, i) => {
+  chip.textContent = suggestions[i];
+  chip.addEventListener('click', () => send(suggestions[i]));
+});
+// Microphone via the Web Speech API (Chrome/Edge).
+const micBtn = document.getElementById('mic');
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+if (!SR) {
+  micBtn.disabled = true;
+  micBtn.title = 'Speech recognition is not supported in this browser — type instead.';
+} else {
+  const rec = new SR();
+  rec.lang = 'en-US';
+  rec.interimResults = false;
+  rec.onresult = (e) => send(e.results[0][0].transcript);
+  rec.onerror = () => { micBtn.textContent = '🎤 Speak'; };
+  rec.onend = () => { micBtn.textContent = '🎤 Speak'; };
+  micBtn.addEventListener('click', () => {
+    try { rec.start(); micBtn.textContent = '🎤 Listening…'; } catch (e) { /* already listening */ }
+  });
+}
+addMsg('agent', 'Hello, thank you for calling Golden Dumpling House. Would you like to book a table, or can I help with something else?');
+input.focus();
+</script>
+</body>
+</html>

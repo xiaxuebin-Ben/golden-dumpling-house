@@ -1,0 +1,12 @@
+# Dependencies
+node_modules/
+
+# Secrets — never commit
+.env
+
+# Runtime data (generated at runtime; seed is kept)
+data/*.json
+!data/seed.json
+
+# OS / editor
+.DS_Store
